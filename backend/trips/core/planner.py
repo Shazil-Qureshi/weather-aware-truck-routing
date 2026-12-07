@@ -11,6 +11,7 @@ from . import heatmap
 from .checkpoints import ALLOWED_INTERVALS_MI, build_checkpoints, truck_segment_seconds
 from .geo import bbox, downsample
 from .recommend import explain, rank, summarize
+from .providers.weather import HOURLY_VARS, OpenMeteoClient, WeatherUnavailable, snap
 from .risk import WIND_BASIS_GUST, WIND_BASIS_SUSTAINED, assess
 
 ROUTE_NAMES = ("Route A", "Route B", "Route C")
@@ -20,6 +21,24 @@ MAX_DEPARTURE_AHEAD = timedelta(days=13)
 
 class PlanError(ValueError):
     """Bad user input - reported back as HTTP 400."""
+
+
+class WeatherNeeded(Exception):
+    """Server couldn't fetch forecasts; tells the client exactly what to fetch.
+
+    The client runs the same Open-Meteo query from its own IP and re-posts the
+    plan with the results attached. All risk logic still runs here.
+    """
+
+    def __init__(self, points, start_date: str, end_date: str, reason: str):
+        super().__init__(reason)
+        self.payload = {
+            "points": [[p[0], p[1]] for p in points],
+            "start_date": start_date,
+            "end_date": end_date,
+            "hourly": HOURLY_VARS,
+            "reason": reason,
+        }
 
 
 @dataclass
@@ -77,8 +96,13 @@ def plan_trip(req: TripRequest, geocoder, router, weather, now: datetime | None 
     last_needed = max(heat_start_ts + (heatmap.HOURS - 1) * 3600,
                       max(depart_ts + total for _, total, _ in per_route))
     points = grid + [cp.position for _, _, cps in per_route for cp in cps]
-    table = weather.forecast(points, datetime.fromtimestamp(heat_start_ts, timezone.utc),
-                             datetime.fromtimestamp(last_needed, timezone.utc))
+    window_start = datetime.fromtimestamp(heat_start_ts, timezone.utc)
+    window_end = datetime.fromtimestamp(last_needed, timezone.utc)
+    try:
+        table = weather.forecast(points, window_start, window_end)
+    except WeatherUnavailable as exc:
+        start_date, end_date = OpenMeteoClient.window(window_start, window_end)
+        raise WeatherNeeded(sorted({snap(p) for p in points}), start_date, end_date, str(exc)) from exc
 
     routes_out, summaries = [], []
     warnings: list[str] = []
