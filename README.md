@@ -2,9 +2,9 @@
 
 A React + Django app that helps a truck driver choose the safest of three routes. It uses the forecast weather at each point at the time the truck is expected to reach it, together with the load weight and travel time.
 
-- **Live app:** _add your Vercel URL_
-- **API:** _add your Render URL_ (`/api/health/`)
-- **Walkthrough:** _add your Loom link_
+- **Live app:** https://weather-truck-routing.vercel.app
+- **API:** https://truck-routing-api-l8xd.onrender.com/api/health/ (free tier: the first request after idle can take ~30 s)
+- **Walkthrough:** _Loom link_
 
 ## What it does
 
@@ -73,6 +73,7 @@ The spec leaves some points open. These are the choices I made:
 - **Bounded heatmap size.** The heatmap grid is capped at 300 cells; it gets coarser for very long trips. A coast-to-coast plan computes in about 0.3 s, excluding network time.
 - **Routes and the map.** Route geometry is downsampled to at most 2,500 vertices. Selecting a route only changes styles; no data is re-uploaded to the map.
 - **Repeat requests.** Identical requests within 10 minutes are served from Django's cache.
+- **Weather fallback.** Free hosts share outbound IPs, so Open-Meteo's per-IP free quota can be used up by other tenants of the same host. When that happens, the API returns `weather_needed`, which lists the exact points and date window. The browser then runs the same Open-Meteo query from its own IP and posts the results back. Parsing, units and all risk logic still run in Django. A circuit breaker skips the server-side attempt for 10 minutes after a daily-limit error.
 
 ## Run locally
 
@@ -81,7 +82,7 @@ The spec leaves some points open. These are the choices I made:
 cd backend
 python -m venv .venv && source .venv/bin/activate      # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
-pytest                                                  # 66 tests
+pytest                                                  # 70 tests
 python manage.py runserver                              # http://localhost:8000
 
 # frontend (new terminal)
