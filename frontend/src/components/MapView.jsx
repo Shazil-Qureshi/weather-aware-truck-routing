@@ -12,7 +12,7 @@ const BASE_STYLE = 'https://tiles.openfreemap.org/styles/positron';
 const EMPTY = { type: 'FeatureCollection', features: [] };
 
 // Grid cells are ~0.2° apart; radius ≈ one cell at every zoom so blobs blend into a field.
-const CELL_RADIUS = ['interpolate', ['exponential', 2], ['zoom'], 0, 0.3, 12, 1230];
+const CELL_RADIUS = ['interpolate', ['exponential', 2], ['zoom'], 0, 0.7, 12, 2870];
 
 function addLayers(map) {
   map.addSource('heat', { type: 'geojson', data: EMPTY });
@@ -25,7 +25,7 @@ function addLayers(map) {
     source: 'heat',
     paint: {
       'circle-radius': CELL_RADIUS,
-      'circle-blur': 0.9,
+      'circle-blur': 1,
       'circle-color': heatColorExpr('h0'),
       'circle-opacity': heatOpacityExpr('h0'),
     },
