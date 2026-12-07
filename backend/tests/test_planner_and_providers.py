@@ -179,3 +179,69 @@ def test_open_meteo_batches_and_caches():
 def test_geocoder_accepts_lat_lon_without_network():
     g = Geocoder(session=FakeSession(lambda *a: pytest.fail("network used")))
     assert g.geocode("35.5, -97.5").position == (-97.5, 35.5)
+
+
+# ---- fallback when the server's weather quota is exhausted -----------------
+
+from trips.core.planner import WeatherNeeded  # noqa: E402
+from trips.core.providers.weather import ClientForecasts, WeatherUnavailable  # noqa: E402
+
+
+class BlockedWeather:
+    def forecast(self, points, start, end):
+        raise WeatherUnavailable("Daily API request limit exceeded")
+
+
+def test_blocked_server_weather_asks_client_for_exact_points():
+    with pytest.raises(WeatherNeeded) as info:
+        plan_trip(request(), FakeGeocoder(), FakeRouter(), BlockedWeather(), now=NOW)
+    need = info.value.payload
+    assert need["hourly"] == "wind_speed_10m,wind_gusts_10m,rain,snowfall"
+    assert need["start_date"] <= need["end_date"]
+    assert len(need["points"]) == len({tuple(p) for p in need["points"]}) > 20
+
+
+def test_client_forecasts_produce_the_same_plan_shape():
+    with pytest.raises(WeatherNeeded) as info:
+        plan_trip(request(), FakeGeocoder(), FakeRouter(), BlockedWeather(), now=NOW)
+    pts = info.value.payload["points"]
+    start = int(NOW.timestamp())
+    hours = 96
+
+    def item(lat):
+        windy = lat > 35.4
+        return {"hourly": {"time": [start + h * 3600 for h in range(hours)],
+                           "wind_speed_10m": [30 if windy else 8] * hours,
+                           "wind_gusts_10m": [48 if windy else 12] * hours,
+                           "rain": [7.6 if windy else 0] * hours,
+                           "snowfall": [0] * hours}}
+
+    client = ClientForecasts(pts, [item(p[1]) for p in pts])
+    out = plan_trip(request(), FakeGeocoder(), FakeRouter(), client, now=NOW)
+    assert out["routes"][out["recommendation"]["route_id"]]["name"] == "Route B"
+    assert out["routes"][0]["summary"]["blocked"]
+    assert all(c["weather"] for r in out["routes"] for c in r["checkpoints"])
+
+
+def test_client_forecasts_validate_shape():
+    with pytest.raises(Exception):
+        ClientForecasts([[0, 0]], [])
+    with pytest.raises(Exception):
+        ClientForecasts([[0, 0]], [{"nope": 1}])
+
+
+def test_daily_limit_blocks_server_fetch_without_retrying():
+    calls = []
+
+    class LimitedSession:
+        def get(self, url, params=None, **kw):
+            calls.append(1)
+            return FakeResp({"error": True, "reason": "Daily API request limit exceeded. Please try again tomorrow."}, 429)
+
+    client = OpenMeteoClient(session=LimitedSession())
+    start = datetime.now(timezone.utc)
+    with pytest.raises(WeatherUnavailable):
+        client.forecast([(-97, 35)], start, start + timedelta(hours=5))
+    with pytest.raises(WeatherUnavailable):                      # circuit open: no second HTTP call
+        client.forecast([(-97, 35)], start, start + timedelta(hours=5))
+    assert len(calls) == 1
