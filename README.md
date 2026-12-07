@@ -2,7 +2,7 @@
 
 A React + Django app that helps a truck driver choose the safest of three routes. It uses the forecast weather at each point at the time the truck is expected to reach it, together with the load weight and travel time.
 
-- **Live app:** https://weather-truck-routing.vercel.app
+- **Live app:** https://shazil-truck-routing.vercel.app
 - **API:** https://truck-routing-api-l8xd.onrender.com/api/health/ (free tier: the first request after idle can take ~30 s)
 - **Walkthrough:** _Loom link_
 
