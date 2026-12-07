@@ -27,10 +27,10 @@ export function heatOpacityExpr(prop) {
   return [
     'interpolate', ['linear'], ['coalesce', ['get', prop], -1],
     -1, 0,
-    0, 0.06,
-    1, 0.32,
-    2, 0.45,
-    4, 0.6,
+    0, 0.1,
+    1, 0.3,
+    2, 0.4,
+    4, 0.5,
   ];
 }
 
