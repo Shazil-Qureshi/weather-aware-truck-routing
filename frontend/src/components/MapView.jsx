@@ -6,18 +6,8 @@ import {
   heatColorExpr, heatOpacityExpr, truckPositionAt,
 } from '../lib';
 
-const BASE_STYLE = {
-  version: 8,
-  sources: {
-    carto: {
-      type: 'raster',
-      tiles: ['a', 'b', 'c'].map((s) => `https://${s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}@2x.png`),
-      tileSize: 256,
-      attribution: '© OpenStreetMap contributors © CARTO',
-    },
-  },
-  layers: [{ id: 'basemap', type: 'raster', source: 'carto' }],
-};
+// Free vector basemap, no API key (https://openfreemap.org).
+const BASE_STYLE = 'https://tiles.openfreemap.org/styles/positron';
 
 const EMPTY = { type: 'FeatureCollection', features: [] };
 
