@@ -2,16 +2,17 @@ services:
   - type: web
     name: truck-routing-api
     runtime: python
+    plan: free
     rootDir: backend
     buildCommand: pip install -r requirements.txt
     startCommand: gunicorn config.wsgi --workers 2 --threads 4 --timeout 120
     healthCheckPath: /api/health/
     envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.7"
       - key: DJANGO_SECRET_KEY
         generateValue: true
       - key: DJANGO_DEBUG
         value: "0"
-      - key: MAPBOX_TOKEN
-        sync: false
-      - key: CORS_ALLOWED_ORIGINS
-        sync: false
+      # Optional: add MAPBOX_TOKEN in the Render dashboard for faster, more reliable routing.
+      # CORS: any *.vercel.app origin is allowed by default (see settings.py).
