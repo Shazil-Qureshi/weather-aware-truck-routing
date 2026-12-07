@@ -13,10 +13,10 @@ from django.http import HttpRequest, JsonResponse
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_GET, require_POST
 
-from .core.planner import PlanError, TripRequest, plan_trip
+from .core.planner import PlanError, TripRequest, WeatherNeeded, plan_trip
 from .core.providers.geocode import GeocodeError, Geocoder
 from .core.providers.routing import OsrmCompatibleRouter, RoutingError
-from .core.providers.weather import OpenMeteoClient, WeatherError
+from .core.providers.weather import ClientForecasts, OpenMeteoClient, WeatherError
 
 log = logging.getLogger(__name__)
 
@@ -36,9 +36,10 @@ def health(request: HttpRequest) -> JsonResponse:
     return JsonResponse({"ok": True, "routing": "mapbox" if settings.MAPBOX_TOKEN else "osrm"})
 
 
-def _parse(body: bytes) -> TripRequest:
+def _parse(body: bytes) -> tuple[TripRequest, dict | None]:
     try:
         data = json.loads(body or b"{}")
+        forecasts = data.get("forecasts")
         departure = datetime.fromisoformat(str(data["departure"]).replace("Z", "+00:00"))
         return TripRequest(
             origin=str(data["origin"]),
@@ -47,7 +48,7 @@ def _parse(body: bytes) -> TripRequest:
             load_lb=float(data["load_lb"]),
             interval_mi=int(data.get("interval_mi", 25)),
             wind_basis=str(data.get("wind_basis", "gust")),
-        )
+        ), forecasts
     except KeyError as exc:
         raise PlanError(f"Missing field: {exc.args[0]}") from exc
     except (ValueError, TypeError) as exc:
@@ -58,7 +59,7 @@ def _parse(body: bytes) -> TripRequest:
 @require_POST
 def plan(request: HttpRequest) -> JsonResponse:
     try:
-        trip = _parse(request.body)
+        trip, forecasts = _parse(request.body)
     except PlanError as exc:
         return JsonResponse({"error": str(exc)}, status=400)
 
@@ -71,8 +72,18 @@ def plan(request: HttpRequest) -> JsonResponse:
     if cached is not None:
         return JsonResponse(cached)
 
+    geocoder, router, weather = providers()
+    if forecasts is not None:
+        try:
+            weather = ClientForecasts(forecasts.get("points"), forecasts.get("items"))
+        except (WeatherError, AttributeError) as exc:
+            return JsonResponse({"error": str(exc)}, status=400)
+
     try:
-        result = plan_trip(trip, *providers())
+        result = plan_trip(trip, geocoder, router, weather)
+    except WeatherNeeded as need:
+        # Not an error: the browser fetches these forecasts and re-posts.
+        return JsonResponse({"weather_needed": need.payload})
     except (PlanError, GeocodeError) as exc:
         return JsonResponse({"error": str(exc)}, status=400)
     except (RoutingError, WeatherError) as exc:
