@@ -9,6 +9,7 @@ import TripForm from './components/TripForm';
 export default function App() {
   const [plan, setPlan] = useState(null);         // { data, selectedId } kept together
   const [loading, setLoading] = useState(false);
+  const [status, setStatus] = useState('');
   const [error, setError] = useState(null);
   const [hour, setHour] = useState(0);
   const [focus, setFocus] = useState(null);
@@ -24,7 +25,7 @@ export default function App() {
     setLoading(true);
     setError(null);
     try {
-      const result = await planTrip(body, ctrl.signal);
+      const result = await planTrip(body, ctrl.signal, setStatus);
       setPlan({ data: result, selectedId: result.recommendation.route_id });
       setHour(0);
       setFocus(null);
@@ -91,7 +92,7 @@ export default function App() {
             arrivalHour={arrivalHour}
           />
         )}
-        {loading && <div className="loading-overlay"><div className="spinner" />Fetching routes and 49 hours of forecasts…</div>}
+        {loading && <div className="loading-overlay"><div className="spinner" />{status || 'Working…'}</div>}
       </main>
     </div>
   );
