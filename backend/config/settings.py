@@ -41,6 +41,9 @@ CACHES = {
 CORS_ALLOWED_ORIGINS = env_list("CORS_ALLOWED_ORIGINS", "http://localhost:5173")
 CORS_ALLOWED_ORIGIN_REGEXES = env_list("CORS_ALLOWED_ORIGIN_REGEXES", r"^https://.*\.vercel\.app$")
 
+# Client-fetched forecasts can be posted back (~1-3 MB for long trips).
+DATA_UPLOAD_MAX_MEMORY_SIZE = 20 * 1024 * 1024
+
 USE_TZ = True
 TIME_ZONE = "UTC"
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
