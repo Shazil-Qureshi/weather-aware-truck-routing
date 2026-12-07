@@ -1,0 +1,17 @@
+services:
+  - type: web
+    name: truck-routing-api
+    runtime: python
+    rootDir: backend
+    buildCommand: pip install -r requirements.txt
+    startCommand: gunicorn config.wsgi --workers 2 --threads 4 --timeout 120
+    healthCheckPath: /api/health/
+    envVars:
+      - key: DJANGO_SECRET_KEY
+        generateValue: true
+      - key: DJANGO_DEBUG
+        value: "0"
+      - key: MAPBOX_TOKEN
+        sync: false
+      - key: CORS_ALLOWED_ORIGINS
+        sync: false
