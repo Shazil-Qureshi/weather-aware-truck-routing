@@ -36,6 +36,18 @@ class WeatherError(RuntimeError):
     pass
 
 
+class WeatherUnavailable(WeatherError):
+    """The server can't reach Open-Meteo right now (rate limit or network).
+
+    Free hosts share outbound IPs, so Open-Meteo's per-IP free quota can be
+    used up by other tenants. The planner turns this into a request for the
+    browser to fetch the same forecasts itself (see planner.WeatherNeeded).
+    """
+
+
+BLOCK_AFTER_LIMIT_S = 600
+
+
 def snap(p: LonLat) -> LonLat:
     return (round(round(p[0] / SNAP_DEG) * SNAP_DEG, 4), round(round(p[1] / SNAP_DEG) * SNAP_DEG, 4))
 
@@ -82,6 +94,7 @@ class OpenMeteoClient:
         self.cache_ttl_s = cache_ttl_s
         self.workers = workers
         self._cache: dict[tuple, tuple[float, Series]] = {}
+        self._blocked_until = 0.0
 
     @staticmethod
     def window(start: datetime, end: datetime) -> tuple[str, str]:
@@ -96,6 +109,8 @@ class OpenMeteoClient:
     def forecast(self, points: Iterable[LonLat], start: datetime, end: datetime) -> ForecastTable:
         start_date, end_date = self.window(start, end)
         now = time.time()
+        if now < self._blocked_until:
+            raise WeatherUnavailable("Server-side weather quota is exhausted; using client fetch.")
         wanted = sorted({snap(p) for p in points})
         out: dict[LonLat, Series] = {}
         missing = []
@@ -125,26 +140,54 @@ class OpenMeteoClient:
             "start_date": start_date,
             "end_date": end_date,
         }
-        for attempt, wait_s in enumerate(RETRY_WAITS_S + (None,)):
+        for wait_s in RETRY_WAITS_S + (None,):
             try:
                 resp = self.session.get(API_URL, params=params, timeout=self.timeout)
                 data = resp.json()
             except (requests.RequestException, ValueError) as exc:
                 if wait_s is None:
-                    raise WeatherError(f"Weather service unreachable: {exc}") from exc
+                    raise WeatherUnavailable(f"Weather service unreachable: {exc}") from exc
                 time.sleep(wait_s)
                 continue
-            if resp.status_code == 429 and wait_s is not None:   # rate limited: back off briefly
+            if resp.status_code == 429:
+                reason = (data.get("reason") if isinstance(data, dict) else None) or "Rate limited"
+                if wait_s is None or "minutely" not in reason.lower():
+                    # daily/hourly limits won't clear by waiting a few seconds
+                    self._blocked_until = time.time() + BLOCK_AFTER_LIMIT_S
+                    raise WeatherUnavailable(reason)
                 time.sleep(wait_s)
                 continue
             break
         if resp.status_code != 200:
             reason = data.get("reason") if isinstance(data, dict) else None
+            if reason and "limit" in reason.lower():
+                self._blocked_until = time.time() + BLOCK_AFTER_LIMIT_S
+                raise WeatherUnavailable(reason)
             raise WeatherError(reason or f"Weather request failed ({resp.status_code})")
         items = data if isinstance(data, list) else [data]
         if len(items) != len(points):
             raise WeatherError("Weather service returned an unexpected number of locations.")
         return [parse_series(item) for item in items]
+
+
+class ClientForecasts:
+    """Forecasts the browser fetched from Open-Meteo with the exact same query.
+
+    `points[i]` pairs with `items[i]` (Open-Meteo's per-location response).
+    Only the transport differs; parsing, units and risk logic are shared.
+    """
+
+    def __init__(self, points: list, items: list):
+        if not isinstance(points, list) or not isinstance(items, list) or len(points) != len(items):
+            raise WeatherError("Client forecasts: points and items must be lists of equal length.")
+        try:
+            series = {snap((float(p[0]), float(p[1]))): parse_series(item) for p, item in zip(points, items)}
+        except (KeyError, TypeError, ValueError, IndexError) as exc:
+            raise WeatherError(f"Client forecasts are malformed: {exc}") from exc
+        self.table = ForecastTable(series)
+
+    def forecast(self, points, start, end) -> ForecastTable:
+        return self.table
 
 
 def parse_series(item: dict) -> Series:
