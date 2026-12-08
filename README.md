@@ -56,10 +56,11 @@ The spec leaves some points open. These are the choices I made:
 - **Boundary values go to the higher band.** Rain at exactly 0.25 in/hr appears in both Moderate and High, and is classified High. When the table is ambiguous, the safer call wins. Wind at 34.9 mph is Moderate and 35 mph is High.
 - **"No Travel" ranks below everything.** The ranking rules don't mention it. Any route with a No Travel checkpoint sorts after every route that has none, even one with many Severe miles. If every route is blocked, the app recommends the one with the fewest No Travel miles and suggests delaying departure.
 - **The wind rule uses gusts by default.** Gusts are what tip high-sided trailers. A toggle switches to sustained wind; both values are shown at every checkpoint.
+- **Average risk has a tolerance.** Average risks within 0.25 of each other count as equal, so travel time decides. Without this, a route 4 hours slower would win over a 0.00 vs 0.05 difference, which is one brief Moderate checkpoint.
 - **Load rules apply to wind only**, as written in the spec, and can only raise a level. Exactly 30,000 lb is not "> 30,000 lb".
 - **Checkpoint miles.** Each checkpoint represents half the distance to each of its neighbours, so a route's Severe and High miles add up to its real length. Average risk is weighted by mileage on a 0 (Low) to 4 (No Travel) scale.
 - **Truck pace.** Routers return car speeds, so every segment is capped at **65 mph**. Slower times from traffic or city streets are kept. All ETAs and the "shortest time" tie-break use this truck time.
-- **Fewer than 3 alternatives.** Routers often return only 1–2. In that case the backend requests extra routes through a waypoint offset to either side of the straight line. Any candidate that is more than 1.6× the fastest route, or overlaps an existing route by more than 80%, is discarded. These routes are labelled "via waypoint" in the UI.
+- **Fewer than 3 alternatives.** Routers often return only 1–2. In that case the backend requests extra routes through a waypoint offset to either side of the straight line. Any candidate that is more than 1.6× the fastest route, or overlaps an existing route by more than 80%, is discarded. Candidates that double back are also discarded, because a waypoint that lands on a side road makes the route drive in and out. These routes are labelled "via waypoint" in the UI.
 - **The heatmap slider runs from departure**, rounded down to the hour, to +48 h. The forecast is shown for the whole corridor, and the truck marker shows where you'd be at each hour.
 - **Forecast horizon.** Departure must be within 13 days. Checkpoints beyond the forecast horizon are shown as "No data", left out of the score, and flagged in a warning.
 
@@ -82,7 +83,7 @@ The spec leaves some points open. These are the choices I made:
 cd backend
 python -m venv .venv && source .venv/bin/activate      # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
-pytest                                                  # 70 tests
+pytest                                                  # 73 tests
 python manage.py runserver                              # http://localhost:8000
 
 # frontend (new terminal)
