@@ -92,3 +92,31 @@ def test_explanation_names_the_deciding_rule():
     text = explain(["Route A", "Route B"], [a, b], order)
     assert text.startswith("Route B is recommended because it has 0 Severe miles vs 10")
     assert "slower" in text
+
+
+def test_tiny_average_risk_difference_lets_time_decide():
+    # one brief Moderate checkpoint on the fast route: avg 0.05 vs 0.00
+    fast = summarize([Risk.MODERATE] + [Risk.LOW] * 19, [10] * 20, 4 * 3600, 200)
+    slow = summarize([Risk.LOW] * 20, [10] * 20, 8 * 3600, 200)
+    assert fast.avg_risk == pytest.approx(0.05)
+    order = rank([slow, fast])
+    assert order == [1, 0]
+    text = explain(["Slow", "Fast"], [slow, fast], order)
+    assert "about equal" in text and "faster" in text
+
+
+def test_meaningful_average_risk_difference_still_wins_over_time():
+    risky = summarize([Risk.MODERATE] * 10, [10] * 10, 3600, 100)       # avg 1.0
+    calm = summarize([Risk.LOW] * 10, [10] * 10, 3 * 3600, 100)        # avg 0.0
+    assert rank([risky, calm]) == [1, 0]
+
+
+def test_backtrack_detection():
+    from trips.core.geo import backtracks
+    out = straight_route(30, 300)
+    lollipop = out + list(reversed(out))[1:] + [destination(out[0], 0, m) for m in range(1, 30)]
+    assert backtracks(lollipop)
+    assert not backtracks(straight_route(200))
+    # a gentle curve is not a backtrack
+    curve = [destination((-100, 40), 90 + i * 0.3, i) for i in range(150)]
+    assert not backtracks(curve)
