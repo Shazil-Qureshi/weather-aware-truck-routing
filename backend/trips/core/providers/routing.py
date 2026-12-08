@@ -14,13 +14,13 @@ from dataclasses import dataclass, field
 
 import requests
 
-from ..geo import (METERS_PER_MILE, LonLat, bearing_deg, destination, haversine_mi,
-                   overlap_ratio)
+from ..geo import (METERS_PER_MILE, LonLat, backtracks, bearing_deg, destination,
+                   haversine_mi, overlap_ratio)
 
 TARGET_ROUTES = 3
 MAX_DETOUR_RATIO = 1.6      # via-routes longer than 1.6x the fastest are discarded
 MAX_OVERLAP = 0.8           # >80% shared with an existing route = duplicate
-VIA_OFFSETS = (0.18, -0.18, 0.35, -0.35)  # fraction of straight-line distance
+VIA_OFFSETS = (0.18, -0.18, 0.35, -0.35, 0.25, -0.25, 0.5, -0.5)  # fraction of straight-line distance
 
 
 class RoutingError(RuntimeError):
@@ -101,6 +101,8 @@ class OsrmCompatibleRouter:
             if cand.duration_s > MAX_DETOUR_RATIO * fastest:
                 continue
             if any(overlap_ratio(cand.coords, o.coords) > MAX_OVERLAP for o in options):
+                continue
+            if backtracks(cand.coords):          # waypoint on a side road: drives in and out
                 continue
             cand.source = "via-point"
             cand.via = via
