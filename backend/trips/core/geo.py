@@ -96,3 +96,23 @@ def bbox(coords: Sequence[LonLat]) -> tuple[float, float, float, float]:
     lons = [c[0] for c in coords]
     lats = [c[1] for c in coords]
     return (min(lons), min(lats), max(lons), max(lats))
+
+
+def backtracks(coords: Sequence[LonLat], gap_mi: float = 4.0, near_mi: float = 0.4) -> bool:
+    """True if the line comes back within `near_mi` of a point it passed at
+    least `gap_mi` of road earlier - i.e. it drives out and doubles back.
+
+    Routing through a forced waypoint that sits on a side road produces
+    exactly this "lollipop" shape; real alternatives never do.
+    """
+    pts = downsample(coords, 400)
+    cum = cumulative_miles(pts)
+    j_start = 0
+    for j in range(len(pts)):
+        while j_start < j and cum[j] - cum[j_start] > gap_mi:
+            j_start += 1
+        # compare point j with every point at least gap_mi of road behind it
+        for i in range(0, j_start):
+            if haversine_mi(pts[i], pts[j]) < near_mi:
+                return True
+    return False

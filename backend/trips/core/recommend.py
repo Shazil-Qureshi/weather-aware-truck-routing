@@ -6,13 +6,21 @@ Ranking, from the spec:
 Added before rule 1 (the spec doesn't rank "No Travel"): any route that
 crosses a No Travel checkpoint sorts after every route that doesn't. Among
 blocked routes, fewer No Travel miles wins.
+
+Rule 3 uses a tolerance: average risks within AVG_RISK_TOLERANCE are treated
+as equal, so time decides. Without it, a route hours slower would win over a
+difference no driver would notice (e.g. 0.00 vs 0.05 on a 0-4 scale - one
+brief Moderate checkpoint).
 """
 from __future__ import annotations
 
 from dataclasses import dataclass
+from functools import cmp_to_key
 from typing import Sequence
 
 from .risk import Risk
+
+AVG_RISK_TOLERANCE = 0.25   # a quarter of one risk level, averaged over the route
 
 
 @dataclass
@@ -85,9 +93,21 @@ def summarize(levels: Sequence[Risk | None], represents_mi: Sequence[float],
     )
 
 
+def _compare(a: RouteSummary, b: RouteSummary) -> int:
+    """-1 if `a` should rank above `b`. Exact on miles, tolerant on average risk."""
+    ka, kb = a.sort_key()[:4], b.sort_key()[:4]          # blocked, no-travel, severe, high
+    if ka != kb:
+        return -1 if ka < kb else 1
+    if abs(a.avg_risk - b.avg_risk) >= AVG_RISK_TOLERANCE:
+        return -1 if a.avg_risk < b.avg_risk else 1
+    if a.duration_s != b.duration_s:
+        return -1 if a.duration_s < b.duration_s else 1
+    return 0
+
+
 def rank(summaries: Sequence[RouteSummary]) -> list[int]:
     """Indices of `summaries`, best first."""
-    return sorted(range(len(summaries)), key=lambda i: summaries[i].sort_key())
+    return sorted(range(len(summaries)), key=cmp_to_key(lambda i, j: _compare(summaries[i], summaries[j])))
 
 
 def _hours(seconds: float) -> str:
@@ -113,11 +133,12 @@ def explain(names: Sequence[str], summaries: Sequence[RouteSummary], order: Sequ
         why = f"it has {b.severe_mi:.0f} Severe miles vs {r.severe_mi:.0f} on {names[runner]}"
     elif b.high_mi != r.high_mi:
         why = f"it has {b.high_mi:.0f} High-risk miles vs {r.high_mi:.0f} on {names[runner]}"
-    elif round(b.avg_risk, 2) != round(r.avg_risk, 2):
+    elif abs(b.avg_risk - r.avg_risk) >= AVG_RISK_TOLERANCE:
         why = f"its average risk is {b.avg_risk:.2f} vs {r.avg_risk:.2f} on {names[runner]}"
     else:
-        why = (f"risk is equal, and it is faster ({_hours(b.duration_s)} vs "
-               f"{_hours(r.duration_s)} on {names[runner]})")
+        same = "equal" if round(b.avg_risk, 2) == round(r.avg_risk, 2) else "about equal"
+        why = (f"risk is {same} (average {b.avg_risk:.2f} vs {r.avg_risk:.2f}) and it is faster "
+               f"({_hours(b.duration_s)} vs {_hours(r.duration_s)} on {names[runner]})")
     text = f"{names[best]} is recommended because {why}."
     slowdown = b.duration_s - min(s.duration_s for s in summaries)
     if slowdown > 60:
